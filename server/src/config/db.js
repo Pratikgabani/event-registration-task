@@ -1,3 +1,4 @@
+const dns = require('dns');
 const mongoose = require('mongoose');
 
 let transactionsSupported = false;
@@ -23,7 +24,28 @@ const connectDB = async (uri) => {
     throw new Error('MONGO_URI environment variable is not defined.');
   }
 
-  const conn = await mongoose.connect(mongoUri);
+  let conn;
+  try {
+    conn = await mongoose.connect(mongoUri);
+  } catch (err) {
+    const isSrvDnsError =
+      mongoUri.startsWith('mongodb+srv://') &&
+      /querySrv\s+(ECONNREFUSED|ETIMEOUT|EREFUSED)/i.test(err.message || '');
+
+    if (!isSrvDnsError) {
+      throw err;
+    }
+
+    // Windows / ISP DNS resolvers sometimes refuse Node c-ares SRV lookups.
+    // Retry using public DNS resolvers before failing.
+    const fallbackDns = process.env.DNS_SERVERS
+      ? process.env.DNS_SERVERS.split(',').map((s) => s.trim()).filter(Boolean)
+      : ['8.8.8.8', '1.1.1.1'];
+    dns.setServers(fallbackDns);
+    await mongoose.disconnect().catch(() => {});
+    conn = await mongoose.connect(mongoUri);
+  }
+
   await detectTransactionSupport();
   return conn;
 };

@@ -23,8 +23,11 @@ const futureIso = (daysAhead = 10) =>
   new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000).toISOString();
 
 test.before(async () => {
-  replSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
-  const uri = replSet.getUri();
+  let uri = process.env.TEST_MONGO_URI;
+  if (!uri) {
+    replSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+    uri = replSet.getUri();
+  }
   await connectDB(uri);
 
   // Ensure indexes are built before concurrent tests run
@@ -41,6 +44,9 @@ test.before(async () => {
 });
 
 test.after(async () => {
+  if (process.env.TEST_MONGO_URI && mongoose.connection.readyState === 1) {
+    await mongoose.connection.dropDatabase();
+  }
   await mongoose.disconnect();
   if (replSet) {
     await replSet.stop();
